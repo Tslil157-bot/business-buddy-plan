@@ -154,7 +154,7 @@ function ChatWindow({
             <PromptInputTextarea
               ref={taRef}
               value={input}
-              onChange={(e) => setInput(e.target.value)}
+              onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setInput(e.target.value)}
               placeholder="ספר לי על העסק שלך, או שאל אותי כל שאלה על תוכנית עסקית…"
             />
             <PromptInputFooter className="justify-end">
