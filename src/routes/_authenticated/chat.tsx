@@ -140,7 +140,25 @@ function ChatLayout() {
       </aside>
 
       <main className="flex-1 overflow-hidden">
-        <Outlet />
+        {params.threadId ? (
+          <Outlet />
+        ) : (
+          <div className="h-full grid place-items-center text-center p-8">
+            <div className="max-w-sm space-y-4">
+              <div className="size-14 mx-auto rounded-2xl bg-hero-gradient grid place-items-center text-primary-foreground shadow-elegant">
+                <Sparkles className="size-6" />
+              </div>
+              <h2 className="text-xl font-semibold">בואו נתחיל</h2>
+              <p className="text-sm text-muted-foreground">
+                צור שיחה חדשה כדי להתחיל לכתוב תוכנית עסקית עם היועץ.
+              </p>
+              <Button onClick={() => createMut.mutate()} disabled={createMut.isPending}>
+                <Plus className="size-4 ml-2" />
+                שיחה חדשה
+              </Button>
+            </div>
+          </div>
+        )}
       </main>
     </div>
   );
