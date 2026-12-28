@@ -123,7 +123,7 @@
 }
 
 @layer utilities {
-  .bg-hero-gradient { background: var(--gradient-hero); }
+  .bg-hero-gradient { background-image: var(--gradient-hero); }
   .shadow-elegant { box-shadow: var(--shadow-elegant); }
   .shadow-glow { box-shadow: var(--shadow-glow); }
   .text-balance { text-wrap: balance; }
