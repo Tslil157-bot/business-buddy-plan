@@ -1,10 +1,18 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { convertToModelMessages, streamText, type UIMessage } from "ai";
-import { createClient } from "@supabase/supabase-js";
+import { z } from "zod";
 import { createLovableAiGatewayProvider } from "@/lib/ai-gateway.server";
-import type { Database } from "@/integrations/supabase/types";
 
-type ChatBody = { threadId?: string; messages?: UIMessage[] };
+const chatBodySchema = z.object({
+  messages: z.array(z.custom<UIMessage>()).min(1).max(100),
+  profile: z
+    .object({
+      full_name: z.string().max(120).optional(),
+      business_name: z.string().max(120).optional(),
+      business_description: z.string().max(2000).optional(),
+    })
+    .optional(),
+});
 
 const SYSTEM_BASE = `אתה יועץ עסקי מנוסה שעוזר ליזמים לכתוב תוכנית עסקית מסודרת בעברית.
 
@@ -26,84 +34,35 @@ const SYSTEM_BASE = `אתה יועץ עסקי מנוסה שעוזר ליזמים
 8. צוות וניהול
 9. תחזית פיננסית וצרכי מימון`;
 
-function extractLastUserText(messages: UIMessage[]): string {
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const m = messages[i];
-    if (m.role !== "user") continue;
-    const parts = (m as { parts?: Array<{ type: string; text?: string }> }).parts ?? [];
-    return parts.filter((p) => p.type === "text").map((p) => p.text ?? "").join("\n").trim();
-  }
-  return "";
-}
-
 export const Route = createFileRoute("/api/chat")({
   server: {
     handlers: {
       POST: async ({ request }) => {
-        const body = (await request.json()) as ChatBody;
-        if (!body.threadId || !Array.isArray(body.messages)) {
+        let raw: unknown;
+        try {
+          raw = await request.json();
+        } catch {
           return new Response("Bad request", { status: 400 });
         }
 
-        const authHeader = request.headers.get("authorization");
-        if (!authHeader?.startsWith("Bearer ")) {
-          return new Response("Unauthorized", { status: 401 });
+        const parsed = chatBodySchema.safeParse(raw);
+        if (!parsed.success) {
+          return new Response("Bad request", { status: 400 });
         }
-        const token = authHeader.slice("Bearer ".length);
+        const body = parsed.data;
 
-        const SUPABASE_URL = process.env.SUPABASE_URL;
-        const SUPABASE_KEY = process.env.SUPABASE_PUBLISHABLE_KEY;
-        const LOVABLE_API_KEY = process.env.LOVABLE_API_KEY;
-        if (!SUPABASE_URL || !SUPABASE_KEY || !LOVABLE_API_KEY) {
+        const LOVABLE_API_KEY = process.env["LOVABLE_API_KEY"];
+        if (!LOVABLE_API_KEY) {
           return new Response("Server misconfigured", { status: 500 });
         }
 
-        const supabase = createClient<Database>(SUPABASE_URL, SUPABASE_KEY, {
-          global: { headers: { Authorization: `Bearer ${token}` } },
-          auth: { persistSession: false, autoRefreshToken: false, storage: undefined },
-        });
-
-        const { data: userData, error: userErr } = await supabase.auth.getUser(token);
-        if (userErr || !userData.user) return new Response("Unauthorized", { status: 401 });
-        const userId = userData.user.id;
-
-        // verify thread ownership
-        const { data: thread, error: threadErr } = await supabase
-          .from("threads")
-          .select("id, title")
-          .eq("id", body.threadId)
-          .maybeSingle();
-        if (threadErr || !thread) return new Response("Thread not found", { status: 404 });
-
-        // load profile context
-        const { data: profile } = await supabase
-          .from("profiles")
-          .select("full_name, business_name, business_description")
-          .eq("id", userId)
-          .maybeSingle();
-
-        const profileContext = profile
-          ? `\n\nהקשר על המשתמש:\n- שם: ${profile.full_name || "לא צוין"}\n- שם העסק: ${profile.business_name || "לא צוין"}\n- תיאור העסק: ${profile.business_description || "לא צוין"}`
+        const p = body.profile;
+        const hasProfile = Boolean(
+          p && (p.full_name?.trim() || p.business_name?.trim() || p.business_description?.trim()),
+        );
+        const profileContext = hasProfile && p
+          ? `\n\nהקשר על המשתמש:\n- שם: ${p.full_name?.trim() || "לא צוין"}\n- שם העסק: ${p.business_name?.trim() || "לא צוין"}\n- תיאור העסק: ${p.business_description?.trim() || "לא צוין"}`
           : "";
-
-        // save user message
-        const userText = extractLastUserText(body.messages);
-        if (userText) {
-          await supabase.from("messages").insert({
-            thread_id: body.threadId,
-            user_id: userId,
-            role: "user",
-            content: userText,
-          });
-        }
-
-        // auto-title from first message if still default
-        if (thread.title === "תוכנית עסקית חדשה" && userText) {
-          const newTitle = userText.slice(0, 60);
-          await supabase.from("threads").update({ title: newTitle }).eq("id", body.threadId);
-        } else {
-          await supabase.from("threads").update({ updated_at: new Date().toISOString() }).eq("id", body.threadId);
-        }
 
         const gateway = createLovableAiGatewayProvider(LOVABLE_API_KEY);
         const model = gateway("google/gemini-3-flash-preview");
@@ -112,15 +71,6 @@ export const Route = createFileRoute("/api/chat")({
           model,
           system: SYSTEM_BASE + profileContext,
           messages: await convertToModelMessages(body.messages),
-          onFinish: async ({ text }) => {
-            if (!text) return;
-            await supabase.from("messages").insert({
-              thread_id: body.threadId!,
-              user_id: userId,
-              role: "assistant",
-              content: text,
-            });
-          },
         });
 
         return result.toUIMessageStreamResponse({

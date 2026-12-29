@@ -16,6 +16,8 @@ export const Route = createFileRoute("/")({
         property: "og:description",
         content: "צ'אט אחד שמנחה אותך לכתוב תוכנית עסקית מסודרת מההתחלה עד הסוף.",
       },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
     ],
   }),
   component: Landing,
@@ -32,11 +34,8 @@ function Landing() {
           <span className="font-bold">תוכנית עסקית AI</span>
         </Link>
         <div className="flex gap-2">
-          <Button variant="ghost" asChild>
-            <Link to="/auth">התחברות</Link>
-          </Button>
           <Button asChild>
-            <Link to="/auth">להתחיל בחינם</Link>
+            <Link to="/chat">כניסה ליועץ</Link>
           </Button>
         </div>
       </header>
@@ -60,7 +59,7 @@ function Landing() {
           </p>
           <div className="flex justify-center gap-3">
             <Button size="lg" className="gap-2" asChild>
-              <Link to="/auth">
+              <Link to="/chat">
                 להתחיל עכשיו
                 <ArrowLeft className="size-4" />
               </Link>
@@ -111,7 +110,7 @@ function Landing() {
               בלי דפים ריקים, בלי תבניות מסובכות. רק שיחה אחת ממוקדת.
             </p>
             <Button size="lg" variant="secondary" asChild>
-              <Link to="/auth">להתחיל בחינם</Link>
+              <Link to="/chat">להתחיל בחינם</Link>
             </Button>
           </div>
         </section>

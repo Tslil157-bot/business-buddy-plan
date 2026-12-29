@@ -9,7 +9,8 @@ export const Route = createFileRoute("/sitemap.xml")({
       GET: async () => {
         const entries = [
           { path: "/", changefreq: "weekly", priority: "1.0" },
-          { path: "/auth", changefreq: "monthly", priority: "0.5" },
+          { path: "/chat", changefreq: "weekly", priority: "0.9" },
+          { path: "/profile", changefreq: "monthly", priority: "0.5" },
         ];
         const urls = entries.map(
           (e) =>

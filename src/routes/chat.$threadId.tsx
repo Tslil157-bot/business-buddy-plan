@@ -1,13 +1,16 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useServerFn } from "@tanstack/react-start";
-import { useQuery } from "@tanstack/react-query";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
 import { useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import { Sparkles } from "lucide-react";
-import { getThreadMessages } from "@/lib/threads.functions";
-import { supabase } from "@/integrations/supabase/client";
+import {
+  getLocalThread,
+  loadProfile,
+  saveThreadMessages,
+  type ChatThread,
+  type StoredMessage,
+} from "@/lib/local-store";
 import {
   Conversation,
   ConversationContent,
@@ -22,47 +25,61 @@ import {
 } from "@/components/ai-elements/prompt-input";
 import { Shimmer } from "@/components/ai-elements/shimmer";
 
-export const Route = createFileRoute("/_authenticated/chat/$threadId")({
-  head: () => ({ meta: [{ title: "שיחה | תוכנית עסקית AI" }] }),
+export const Route = createFileRoute("/chat/$threadId")({
+  head: () => ({
+    meta: [
+      { title: "שיחה | תוכנית עסקית AI" },
+      { name: "description", content: "שיחה עם היועץ העסקי לבניית תוכנית עסקית מותאמת אישית." },
+      { property: "og:title", content: "שיחה | תוכנית עסקית AI" },
+      { property: "og:description", content: "שיחה עם היועץ העסקי לבניית תוכנית עסקית מותאמת אישית." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
   component: ChatPage,
 });
 
 function ChatPage() {
   const { threadId } = Route.useParams();
-  const loadMessages = useServerFn(getThreadMessages);
+  const [thread, setThread] = useState<ChatThread | null>(null);
 
-  const { data, isLoading } = useQuery({
-    queryKey: ["thread", threadId],
-    queryFn: () => loadMessages({ data: { threadId } }),
-  });
+  useEffect(() => {
+    const found = getLocalThread(threadId);
+    setThread(found ?? null);
+  }, [threadId]);
 
-  if (isLoading || !data) {
+  if (!thread) {
     return (
-      <div className="h-full grid place-items-center text-muted-foreground">
-        טוען שיחה…
-      </div>
+      <div className="h-full grid place-items-center text-muted-foreground">טוען שיחה…</div>
     );
   }
 
-  return <ChatWindow key={threadId} threadId={threadId} initial={data.messages} title={data.thread?.title ?? ""} />;
+  return (
+    <ChatWindow
+      key={threadId}
+      threadId={threadId}
+      initial={thread.messages}
+      initialTitle={thread.title}
+    />
+  );
 }
-
-type DbMessage = { id: string; role: string; content: string; created_at: string };
 
 function ChatWindow({
   threadId,
   initial,
-  title,
+  initialTitle,
 }: {
   threadId: string;
-  initial: DbMessage[];
-  title: string;
+  initial: StoredMessage[];
+  initialTitle: string;
 }) {
+  const [title, setTitle] = useState(initialTitle);
+
   const initialMessages = useMemo<UIMessage[]>(
     () =>
       initial.map((m) => ({
         id: m.id,
-        role: m.role as UIMessage["role"],
+        role: m.role,
         parts: [{ type: "text", text: m.content }],
       })),
     [initial],
@@ -72,16 +89,9 @@ function ChatWindow({
     () =>
       new DefaultChatTransport({
         api: "/api/chat",
-        body: { threadId },
-        fetch: async (input, init) => {
-          const { data } = await supabase.auth.getSession();
-          const token = data.session?.access_token;
-          const headers = new Headers(init?.headers);
-          if (token) headers.set("Authorization", `Bearer ${token}`);
-          return fetch(input, { ...init, headers });
-        },
+        body: () => ({ profile: loadProfile() }),
       }),
-    [threadId],
+    [],
   );
 
   const { messages, sendMessage, status } = useChat({
@@ -95,6 +105,21 @@ function ChatWindow({
   useEffect(() => {
     taRef.current?.focus();
   }, [threadId, status]);
+
+  useEffect(() => {
+    if (messages.length === 0) return;
+    const stored: StoredMessage[] = messages
+      .filter((m) => m.role === "user" || m.role === "assistant")
+      .map((m) => ({
+        id: m.id,
+        role: m.role as "user" | "assistant",
+        content: m.parts.map((p) => (p.type === "text" ? p.text : "")).join(""),
+        created_at: new Date().toISOString(),
+      }));
+    saveThreadMessages(threadId, stored);
+    const updated = getLocalThread(threadId);
+    if (updated) setTitle(updated.title);
+  }, [messages, threadId]);
 
   const isLoading = status === "submitted" || status === "streaming";
 
@@ -113,11 +138,11 @@ function ChatWindow({
 
       <Conversation className="flex-1">
         <ConversationContent className="max-w-3xl mx-auto w-full">
-          {messages.length === 0 && <EmptyState />}
+          {messages.length === 0 && (
+            <EmptyState onPick={(text) => handleSubmit({ text })} />
+          )}
           {messages.map((m) => {
-            const text = m.parts
-              .map((p) => (p.type === "text" ? p.text : ""))
-              .join("");
+            const text = m.parts.map((p) => (p.type === "text" ? p.text : "")).join("");
             if (m.role === "assistant") {
               return (
                 <Message key={m.id} from="assistant">
@@ -167,7 +192,7 @@ function ChatWindow({
   );
 }
 
-function EmptyState() {
+function EmptyState({ onPick }: { onPick: (text: string) => void }) {
   const prompts = [
     "אני רוצה לפתוח בית קפה בתל אביב",
     "עזור לי לכתוב תקציר מנהלים",
@@ -187,12 +212,14 @@ function EmptyState() {
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-w-xl mx-auto">
         {prompts.map((p) => (
-          <div
+          <button
             key={p}
-            className="border border-border rounded-lg p-3 text-sm text-right bg-card hover:border-primary/40 transition-colors"
+            type="button"
+            onClick={() => onPick(p)}
+            className="border border-border rounded-lg p-3 text-sm text-right bg-card hover:border-primary/40 hover:bg-secondary/40 transition-colors cursor-pointer"
           >
             {p}
-          </div>
+          </button>
         ))}
       </div>
     </div>

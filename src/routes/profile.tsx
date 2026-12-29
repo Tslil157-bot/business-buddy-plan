@@ -1,50 +1,47 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useServerFn } from "@tanstack/react-start";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { ArrowRight } from "lucide-react";
-import { getProfile, updateProfile } from "@/lib/profile.functions";
+import { loadProfile, saveProfile, type BusinessProfile } from "@/lib/local-store";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 
-export const Route = createFileRoute("/_authenticated/profile")({
-  head: () => ({ meta: [{ title: "הפרופיל שלי | תוכנית עסקית AI" }] }),
+export const Route = createFileRoute("/profile")({
+  head: () => ({
+    meta: [
+      { title: "פרטי העסק | תוכנית עסקית AI" },
+      { name: "description", content: "הגדר את פרטי העסק שלך כדי להתאים את תשובות היועץ." },
+      { property: "og:title", content: "פרטי העסק | תוכנית עסקית AI" },
+      { property: "og:description", content: "הגדר את פרטי העסק שלך כדי להתאים את תשובות היועץ." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
   component: ProfilePage,
 });
 
 function ProfilePage() {
-  const get = useServerFn(getProfile);
-  const update = useServerFn(updateProfile);
-  const qc = useQueryClient();
-  const { data } = useQuery({ queryKey: ["profile"], queryFn: () => get() });
-
-  const [form, setForm] = useState({
+  const [form, setForm] = useState<BusinessProfile>({
     full_name: "",
     business_name: "",
     business_description: "",
   });
 
   useEffect(() => {
-    if (data) {
-      setForm({
-        full_name: data.full_name ?? "",
-        business_name: data.business_name ?? "",
-        business_description: data.business_description ?? "",
-      });
-    }
-  }, [data]);
+    setForm(loadProfile());
+  }, []);
 
-  const mut = useMutation({
-    mutationFn: () => update({ data: form }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["profile"] });
-      toast.success("הפרופיל נשמר");
-    },
-    onError: (e: Error) => toast.error(e.message),
-  });
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    saveProfile({
+      full_name: form.full_name.trim(),
+      business_name: form.business_name.trim(),
+      business_description: form.business_description.trim(),
+    });
+    toast.success("פרטי העסק נשמרו");
+  };
 
   return (
     <div className="min-h-screen py-12 px-4">
@@ -58,22 +55,17 @@ function ProfilePage() {
         </Link>
 
         <div className="bg-card border border-border rounded-2xl p-8 shadow-elegant">
-          <h1 className="text-2xl font-bold mb-2">הפרופיל שלי</h1>
+          <h1 className="text-2xl font-bold mb-2">פרטי העסק</h1>
           <p className="text-muted-foreground mb-6 text-sm">
             המידע הזה עוזר ל-AI להתאים את התוכנית העסקית במיוחד אליך.
           </p>
 
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              mut.mutate();
-            }}
-            className="space-y-5"
-          >
+          <form onSubmit={handleSubmit} className="space-y-5">
             <div className="space-y-2">
               <Label htmlFor="full_name">שם מלא</Label>
               <Input
                 id="full_name"
+                maxLength={120}
                 value={form.full_name}
                 onChange={(e) => setForm({ ...form, full_name: e.target.value })}
                 placeholder="ישראל ישראלי"
@@ -84,6 +76,7 @@ function ProfilePage() {
               <Label htmlFor="business_name">שם העסק</Label>
               <Input
                 id="business_name"
+                maxLength={120}
                 value={form.business_name}
                 onChange={(e) => setForm({ ...form, business_name: e.target.value })}
                 placeholder="העסק שלי"
@@ -94,6 +87,7 @@ function ProfilePage() {
               <Label htmlFor="business_description">תיאור העסק</Label>
               <Textarea
                 id="business_description"
+                maxLength={2000}
                 rows={5}
                 value={form.business_description}
                 onChange={(e) =>
@@ -103,8 +97,8 @@ function ProfilePage() {
               />
             </div>
 
-            <Button type="submit" disabled={mut.isPending} className="w-full">
-              {mut.isPending ? "שומר…" : "שמירה"}
+            <Button type="submit" className="w-full">
+              שמירה
             </Button>
           </form>
         </div>
